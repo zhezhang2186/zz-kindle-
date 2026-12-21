@@ -218,7 +218,7 @@ end
 -- 版本号：显示在菜单「使用说明」那一项上。改动行为后一定同步改这里，
 -- 上机时一眼就能确认「装的到底是不是刚改的这份」（避免文件没覆盖到、
 -- 或者覆盖了但 KOReader 没重启，还在跑内存里的旧模块）。
-local DASHBOARD_VERSION = "3.23-clock5"
+local DASHBOARD_VERSION = "3.23-clock6"
 
 -- 唤醒宽限期：刚醒来的这几秒里先不拉天气。http.TIMEOUT 是 20 秒，三个接口
 -- 外加 LuaSec/socket.http 双通道，最坏能同步卡住一两分钟；而休眠之后天气必然过期，
@@ -2220,13 +2220,13 @@ function Dashboard:startClockHeartbeat()
             self._hb_fn = nil
             return
         end
+        -- clock6：心跳只做整版重建（refreshLayout 内部已用 REAGL 整屏推像素，
+        -- 分钟跳字就是这么落地的）。不再叠加 clearGhosting + forceRePaint ——
+        -- 那两条会把每分钟一次变成 GC16 真全刷 + 强制同步重绘，PW4 的 e-ink
+        -- 驱动在连跑几十小时后可能卡在 ioctl 上，是本次假死的另一嫌疑。
+        -- 真全刷清残影仍由 tick 的 3 小时周期负责，功能不变、风险大降。
         local ok, err = pcall(function()
             self:refreshLayout("soft")
-            -- 关键：这台 PW4 上 REAGL 柔化刷「只写不清」不显影，
-            -- 必须跟一条真 GC16 全刷（clearGhosting 的现成路径）才落地。
-            -- 这正是「点屏幕才刷新」的原理——点击走的是标准全刷。
-            self:clearGhosting()
-            UIManager:forceRePaint()
         end)
         logger.info("clock-hb: rebuild ok=", tostring(ok),
             " err=", tostring(err), " ver=", DASHBOARD_VERSION)
@@ -2696,10 +2696,17 @@ function Dashboard:tick()
         end
     end
 
+    -- clock6 防卡死：自动天气拉取默认关闭。
+    -- fetchWeather 走同步 HTTP，弱网/DNS 卡住时 socket 不返回，整个 UIManager
+    -- 事件循环被挂住——表现就是时钟与心跳一起停摆、crash.log 再无新行。
+    -- 需要自动天气时在 /mnt/us 下放一个 weather-auto-on 开关文件即可恢复。
+    local auto_weather = false
+    local af = io.open("/mnt/us/weather-auto-on", "r")
+    if af then auto_weather = true; af:close() end
     -- 定时拉天气：有数据按设置间隔，无数据 5 分钟重试。
     -- 唤醒宽限期与低电时不拉：同步请求（http.TIMEOUT=20）会卡住用户按电源键的瞬间。
     local fresh = self._resume_ts and (wall - self._resume_ts < RESUME_FETCH_GRACE)
-    if not fresh and not low then
+    if auto_weather and not fresh and not low then
         -- 基准取「最近一次成功」与「最近一次尝试」的较新者；
         -- 无数据时 weather.ts 为 nil，不能只用它做基准。
         local last = math.max(self.weather and self.weather.ts or 0,
