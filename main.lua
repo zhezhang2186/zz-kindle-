@@ -218,7 +218,7 @@ end
 -- 版本号：显示在菜单「使用说明」那一项上。改动行为后一定同步改这里，
 -- 上机时一眼就能确认「装的到底是不是刚改的这份」（避免文件没覆盖到、
 -- 或者覆盖了但 KOReader 没重启，还在跑内存里的旧模块）。
-local DASHBOARD_VERSION = "3.23-clock7"
+local DASHBOARD_VERSION = "3.23-clock8"
 
 -- 唤醒宽限期：刚醒来的这几秒里先不拉天气。http.TIMEOUT 是 20 秒，三个接口
 -- 外加 LuaSec/socket.http 双通道，最坏能同步卡住一两分钟；而休眠之后天气必然过期，
@@ -811,7 +811,9 @@ local COMPONENTS = {
         build = "compToday3d",
     },
     forecast_week = {
-        label = "一周预报", zones = { portrait = { "A", "B" }, landscape = { "A", "B", "C" } },
+        -- 竖屏 C 区也放开：用户把最底下的「电量网络」换成未来一周天气预告。
+        -- C 区高度 148du，compWeek 有 dense 档 + K_LADDER 自动收紧，七行能完整装下。
+        label = "一周预报", zones = { portrait = { "A", "B", "C" }, landscape = { "A", "B", "C" } },
         build = "compWeek",
     },
     reading_now = {
@@ -2702,13 +2704,13 @@ function Dashboard:tick()
         end
     end
 
-    -- clock6 防卡死：自动天气拉取默认关闭。
-    -- fetchWeather 走同步 HTTP，弱网/DNS 卡住时 socket 不返回，整个 UIManager
-    -- 事件循环被挂住——表现就是时钟与心跳一起停摆、crash.log 再无新行。
-    -- 需要自动天气时在 /mnt/us 下放一个 weather-auto-on 开关文件即可恢复。
-    local auto_weather = false
-    local af = io.open("/mnt/us/weather-auto-on", "r")
-    if af then auto_weather = true; af:close() end
+    -- clock7：C 区改为未来一周天气预告，需要自动更新天气，故恢复自动拉取。
+    -- 42 小时卡死的真因已确认是心跳重建 widget 树（见 startClockHeartbeat），
+    -- 与同步 HTTP 无关；若弱网环境要临时关掉自动天气，在 /mnt/us 下放
+    -- weather-auto-off 开关文件即可。
+    local auto_weather = true
+    local af = io.open("/mnt/us/weather-auto-off", "r")
+    if af then auto_weather = false; af:close() end
     -- 定时拉天气：有数据按设置间隔，无数据 5 分钟重试。
     -- 唤醒宽限期与低电时不拉：同步请求（http.TIMEOUT=20）会卡住用户按电源键的瞬间。
     local fresh = self._resume_ts and (wall - self._resume_ts < RESUME_FETCH_GRACE)

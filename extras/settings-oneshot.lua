@@ -6,9 +6,9 @@ return {
   dashboard_device_tz = "Asia/Shanghai",
   dashboard_screensaver = true,
   dashboard_components = {
-    -- 竖屏 C 区放「电量网络」：显示电量百分比 + 电池图标（充电时反白）+ 充电中/充满时间。
-    portrait  = { A = "clock_weather", B = "lunar_term", C = "battery_net" },
-    landscape = { A = "clock_weather", B = "lunar_term", C = "battery_net" },
+    -- 竖屏 C 区放「一周预报」：显示未来 7 天天气（日期 / 图标 / 最高最低温 / 降水概率）。
+    portrait  = { A = "clock_weather", B = "lunar_term", C = "forecast_week" },
+    landscape = { A = "clock_weather", B = "lunar_term", C = "forecast_week" },
   },
   -- Clock cadence for always-on clock use
   dashboard_tick_step = 1,
