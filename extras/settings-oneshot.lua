@@ -6,9 +6,9 @@ return {
   dashboard_device_tz = "Asia/Shanghai",
   dashboard_screensaver = true,
   dashboard_components = {
-    -- 竖屏 C 区放「一周预报」：显示未来 7 天天气（日期 / 图标 / 最高最低温 / 降水概率）。
-    portrait  = { A = "clock_weather", B = "lunar_term", C = "forecast_week" },
-    landscape = { A = "clock_weather", B = "lunar_term", C = "forecast_week" },
+    -- 竖屏 C 区放「三天预报」：从明天起三格横排（日期 / 图标 / 高低温 / 现象），内容占每格 75%。
+    portrait  = { A = "clock_weather", B = "lunar_term", C = "forecast_3day" },
+    landscape = { A = "clock_weather", B = "lunar_term", C = "forecast_3day" },
   },
   -- Clock cadence for always-on clock use
   dashboard_tick_step = 1,

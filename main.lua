@@ -218,7 +218,7 @@ end
 -- 版本号：显示在菜单「使用说明」那一项上。改动行为后一定同步改这里，
 -- 上机时一眼就能确认「装的到底是不是刚改的这份」（避免文件没覆盖到、
 -- 或者覆盖了但 KOReader 没重启，还在跑内存里的旧模块）。
-local DASHBOARD_VERSION = "3.23-clock8"
+local DASHBOARD_VERSION = "3.23-clock9"
 
 -- 唤醒宽限期：刚醒来的这几秒里先不拉天气。http.TIMEOUT 是 20 秒，三个接口
 -- 外加 LuaSec/socket.http 双通道，最坏能同步卡住一两分钟；而休眠之后天气必然过期，
@@ -811,10 +811,13 @@ local COMPONENTS = {
         build = "compToday3d",
     },
     forecast_week = {
-        -- 竖屏 C 区也放开：用户把最底下的「电量网络」换成未来一周天气预告。
-        -- C 区高度 148du，compWeek 有 dense 档 + K_LADDER 自动收紧，七行能完整装下。
         label = "一周预报", zones = { portrait = { "A", "B", "C" }, landscape = { "A", "B", "C" } },
         build = "compWeek",
+    },
+    forecast_3day = {
+        -- 三天三格横排（从明天起），内容放大占每格 75%，专给竖屏 C 区用。
+        label = "三天预报", zones = { portrait = { "A", "B", "C" }, landscape = { "A", "B", "C" } },
+        build = "compForecast3",
     },
     reading_now = {
         label = "在读卡", zones = { portrait = { "A", "B", "C" }, landscape = { "B", "C" } },
@@ -5915,6 +5918,85 @@ function Dashboard:compWeek(ctx, w, h, k)
         rows[#rows + 1] = HorizontalGroup:new(row)
     end
     return VerticalGroup:new(rows)
+end
+
+--- 三天三格横排预报（从明天起）：一格一天，内容放大到占每格宽度的 75%。
+--- 给竖屏 C 区（148du 高）用：横排三个带边框的小卡，日期 / 大图标 / 高低温 /
+--- 天气现象，上下居中、左右各留 12.5% 空白，一眼扫完未来三天。
+function Dashboard:compForecast3(ctx, w, h, k)
+    local S = ctx.S
+    local days = self:forecastDays(7)
+    -- days[1] 是今天；从明天开始取三天，标签直接用 I18n.dayLabel 的索引
+    local pick = {}
+    for i = 2, 4 do
+        if days[i] then pick[#pick + 1] = { idx = i, day = days[i] } end
+    end
+    if #pick == 0 then
+        return CenterContainer:new{
+            dimen = Geom:new{ w = w, h = math.floor(h) },
+            self:makeText(ctx, T("暂无数据"), math.floor(26 * k), { gray = true }),
+        }
+    end
+    local n = #pick
+    local gap = math.max(4, math.floor(12 * S))
+    local cell_w = math.floor((w - gap * (n - 1)) / n)
+    local cell_h = math.floor(h)
+    local inner_w = math.floor(cell_w * 0.75)
+    local pad_l = math.floor((cell_w - inner_w) / 2)
+    local pad_v = math.floor(8 * S)
+
+    local function build(kk)
+        -- 四行：日期 / 大图标 / 高低温 / 现象。字号按 148du 的 C 区内容高
+        -- （PW4 约 195px）核算，放大到占满格子且 K_LADDER 能完整收下。
+        local label_px, icon_du, temp_px, cond_px = 20, 36, 26, 15
+        local icon_px = math.floor(icon_du * S * kk)
+        local row_gap = math.floor(3 * S * kk)
+        local cells, max_body = {}, 0
+        for _, item in ipairs(pick) do
+            local day = item.day
+            local meta = QWeather.condition(day.code)
+            local temp_str = degText(day.tmax) .. " / " .. degText(day.tmin)
+            local body = VerticalGroup:new{
+                align = "center",
+                mkBox(inner_w, 1, self:makeText(ctx,
+                    I18n.dayLabel(item.idx, day.wd), math.floor(label_px * kk)),
+                    { auto_h = true }),
+                mkPad(1, row_gap),
+                mkBox(inner_w, 1, ImageWidget:new{
+                    file = self:iconPath(self:dayIcon(day)),
+                    width = icon_px, height = icon_px, scale_factor = 0, alpha = true,
+                }, { auto_h = true }),
+                mkPad(1, row_gap),
+                mkBox(inner_w, 1, self:makeNum(ctx, temp_str,
+                    math.floor(temp_px * kk)), { auto_h = true }),
+                mkPad(1, row_gap),
+                mkBox(inner_w, 1, self:makeText(ctx, T(meta[1]),
+                    math.floor(cond_px * kk), { gray = true, max_width = inner_w }),
+                    { auto_h = true }),
+            }
+            local bh = body:getSize().h
+            if bh > max_body then max_body = bh end
+            cells[#cells + 1] = Card:new{
+                dimen = Geom:new{ w = cell_w, h = cell_h },
+                pad_l = pad_l, pad_t = pad_v, pad_b = pad_v,
+                radius = math.floor(6 * S),
+                bg = COLOR_WHITE,
+                border = math.max(1, math.floor(1.2 * S)),
+                border_color = CARD_EDGE,
+                valign = "center",
+                spread = false,
+                body,
+            }
+        end
+        return HorizontalGroup:new(cells), max_body + pad_v * 2
+    end
+
+    local out, need = build(k)
+    for step = 2, #K_LADDER do
+        if need <= cell_h then break end
+        out, need = build(k * K_LADDER[step])
+    end
+    return out
 end
 
 --- 取封面 PNG 路径（拿不到就 nil）。整段 pcall：封面是「加分项」，
