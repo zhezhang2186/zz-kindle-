@@ -218,7 +218,7 @@ end
 -- 版本号：显示在菜单「使用说明」那一项上。改动行为后一定同步改这里，
 -- 上机时一眼就能确认「装的到底是不是刚改的这份」（避免文件没覆盖到、
 -- 或者覆盖了但 KOReader 没重启，还在跑内存里的旧模块）。
-local DASHBOARD_VERSION = "3.23-clock6"
+local DASHBOARD_VERSION = "3.23-clock7"
 
 -- 唤醒宽限期：刚醒来的这几秒里先不拉天气。http.TIMEOUT 是 20 秒，三个接口
 -- 外加 LuaSec/socket.http 双通道，最坏能同步卡住一两分钟；而休眠之后天气必然过期，
@@ -2220,15 +2220,25 @@ function Dashboard:startClockHeartbeat()
             self._hb_fn = nil
             return
         end
-        -- clock6：心跳只做整版重建（refreshLayout 内部已用 REAGL 整屏推像素，
-        -- 分钟跳字就是这么落地的）。不再叠加 clearGhosting + forceRePaint ——
-        -- 那两条会把每分钟一次变成 GC16 真全刷 + 强制同步重绘，PW4 的 e-ink
-        -- 驱动在连跑几十小时后可能卡在 ioctl 上，是本次假死的另一嫌疑。
-        -- 真全刷清残影仍由 tick 的 3 小时周期负责，功能不变、风险大降。
+        -- clock7：彻底停掉每分钟重建整棵 widget 树。
+        -- clock5/clock6 都在连续运行约 42 小时后无报错静止——心跳每分钟
+        -- refreshLayout → createRoot（上百个 widget）+ UIManager:show/close
+        -- 改窗口栈，2500 次累积后把 UIManager 拖死。
+        -- 现在只改现成 clock_widget 的文字，再走 softFullRefresh 这条
+        -- 与点击/原心跳完全相同的整屏 REAGL 落地路径，不建树、不动窗口栈。
         local ok, err = pcall(function()
-            self:refreshLayout("soft")
+            local now = self:localNow()
+            local clock = string.format("%02d:%02d", now.hour, now.min)
+            if self.clock_widget then
+                self.clock_text = clock
+                self.clock_widget:setText(clock)
+                self:softFullRefresh("soft")
+            else
+                -- 只在时钟控件真的丢了时才重建一次树（正常运行时永不触发）
+                self:refreshLayout("soft")
+            end
         end)
-        logger.info("clock-hb: rebuild ok=", tostring(ok),
+        logger.info("clock-hb: paint ok=", tostring(ok),
             " err=", tostring(err), " ver=", DASHBOARD_VERSION)
         if self._hb_fn then
             -- 每次重排都重新对齐整分钟，避免 accumulate 漂移。
@@ -2642,19 +2652,15 @@ function Dashboard:tick()
     -- 改用 KOReader 标准 setDirty("ui")——每秒/每分都走 UIManager 正规重绘，
     -- 一定落地；代价是跳字那一刻轻微闪一下（用户已接受）。并加心跳日志，
     -- 下次可从 crash.log 直接确认 tick 有没有跑到这一行。
+    -- clock7：tick 只更新时钟文字，不再做任何同步刷新。
+    -- softRefreshRegion 里的 refreshWaitForLast() 和 forceRePaint() 都是同步
+    -- 阻塞点，且日志证明 pushed 一直为 false（这条路径在本机本就不生效）。
+    -- 像素落地统一交给整分钟对齐的心跳（softFullRefresh 整屏 REAGL）。
     local clock = string.format("%02d:%02d", now.hour, now.min)
     if self.clock_widget then
         self.clock_text = clock
         self.clock_widget:setText(clock)
-        -- 三重保险：任一条把像素推到屏幕即可。
-        -- 1) 底层 mech_refresh 直推（绕开 UIManager 刷新队列）
-        local pushed = self:softRefreshRegion(self.clock_widget)
-        -- 2) 标准脏区标记
-        UIManager:setDirty(self.clock_widget, "ui")
-        -- 3) 强制立即重绘（点击屏幕之所以能刷，就是走了这条路）
-        pcall(function() UIManager:forceRePaint() end)
-        logger.info("clock-tick: set", clock, "pushed=", tostring(pushed),
-            "ver=", DASHBOARD_VERSION)
+        logger.info("clock-tick: set", clock, "ver=", DASHBOARD_VERSION)
     else
         logger.warn("clock-tick: NO clock_widget at", clock, "ver=", DASHBOARD_VERSION)
     end
