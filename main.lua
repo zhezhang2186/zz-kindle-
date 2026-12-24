@@ -218,7 +218,7 @@ end
 -- 版本号：显示在菜单「使用说明」那一项上。改动行为后一定同步改这里，
 -- 上机时一眼就能确认「装的到底是不是刚改的这份」（避免文件没覆盖到、
 -- 或者覆盖了但 KOReader 没重启，还在跑内存里的旧模块）。
-local DASHBOARD_VERSION = "3.23-clock9"
+local DASHBOARD_VERSION = "3.23-clock10"
 
 -- 唤醒宽限期：刚醒来的这几秒里先不拉天气。http.TIMEOUT 是 20 秒，三个接口
 -- 外加 LuaSec/socket.http 双通道，最坏能同步卡住一两分钟；而休眠之后天气必然过期，
@@ -5926,7 +5926,7 @@ end
 function Dashboard:compForecast3(ctx, w, h, k)
     local S = ctx.S
     local days = self:forecastDays(7)
-    -- days[1] 是今天；从明天开始取三天，标签直接用 I18n.dayLabel 的索引
+    -- days[1] 是今天；从明天开始取三天，每格标签显示具体日期（如「12月25日」）
     local pick = {}
     for i = 2, 4 do
         if days[i] then pick[#pick + 1] = { idx = i, day = days[i] } end
@@ -5948,7 +5948,7 @@ function Dashboard:compForecast3(ctx, w, h, k)
     local function build(kk)
         -- 四行：日期 / 大图标 / 高低温 / 现象。字号按 148du 的 C 区内容高
         -- （PW4 约 195px）核算，放大到占满格子且 K_LADDER 能完整收下。
-        local label_px, icon_du, temp_px, cond_px = 20, 36, 26, 15
+        local label_px, icon_du, temp_px, cond_px = 24, 36, 26, 15
         local icon_px = math.floor(icon_du * S * kk)
         local row_gap = math.floor(3 * S * kk)
         local cells, max_body = {}, 0
@@ -5956,10 +5956,12 @@ function Dashboard:compForecast3(ctx, w, h, k)
             local day = item.day
             local meta = QWeather.condition(day.code)
             local temp_str = degText(day.tmax) .. " / " .. degText(day.tmin)
+            local date_str = (type(day.date) == "table" and day.date.m and day.date.d)
+                and string.format("%d月%d日", day.date.m, day.date.d) or "--"
             local body = VerticalGroup:new{
                 align = "center",
                 mkBox(inner_w, 1, self:makeText(ctx,
-                    I18n.dayLabel(item.idx, day.wd), math.floor(label_px * kk)),
+                    date_str, math.floor(label_px * kk)),
                     { auto_h = true }),
                 mkPad(1, row_gap),
                 mkBox(inner_w, 1, ImageWidget:new{
